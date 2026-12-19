@@ -106,6 +106,7 @@ GAS_ITEM="ammoGasCan"
 
 # --- checks ---------------------------------------------------------------------------
 CHECKS="[]"
+RELAUNCHES=0
 # check <name> <true|false> <detail>: recorded rather than fatal, so one failure does not
 # hide what the later phases would have said.
 check() {
@@ -235,7 +236,15 @@ XML
 
 # --- session --------------------------------------------------------------------------
 launch() {
-    "$BIN_DIR/04-launch-client.sh" "$PROFILE" || die "the client did not come up for phase '$PHASE'"
+    if ! "$BIN_DIR/04-launch-client.sh" "$PROFILE"; then
+        # Seen once on V3.5: the client stopped logging while still starting up, before it
+        # had tried to connect. One retry, and it is counted in the result, not hidden.
+        log "warn: the client did not come up for phase '$PHASE'; trying once more"
+        RELAUNCHES=$((RELAUNCHES + 1))
+        stop_client
+        sleep 10
+        "$BIN_DIR/04-launch-client.sh" "$PROFILE" || die "the client did not come up for phase '$PHASE', twice"
+    fi
     for cmd in "killall" "settime day"; do submit_and_check "$cmd" >/dev/null 2>&1 || true; done
     run_on_omen_cmd "New-Item -ItemType Directory -Force -Path '${REMOTE_SHOT_DIR}' | Out-Null"
 }
@@ -455,8 +464,8 @@ end_phase
 
 CLIENT_VERSION="$(run_on_omen_script "$ROOT_DIR/lib/windows/Get-ClientVersion.ps1" -TimeoutSeconds 60 | tr -d '\r' | sed -n 's/^COMPATIBILITY //p' | head -1)"
 jq -n --arg profile "$PROFILE" --arg mode "$MODE" --arg package "$(basename "$PACKAGE")" \
-    --arg sha256 "$(sha256sum "$PACKAGE" | cut -d' ' -f1)" --arg version "$CLIENT_VERSION" --argjson checks "$CHECKS" \
-    '{profile: $profile, mode: $mode, package: $package, sha256: $sha256, client_version: $version,
+    --arg sha256 "$(sha256sum "$PACKAGE" | cut -d' ' -f1)" --arg version "$CLIENT_VERSION" --argjson checks "$CHECKS" --argjson relaunches "$RELAUNCHES" \
+    '{profile: $profile, mode: $mode, package: $package, sha256: $sha256, client_version: $version, relaunches: $relaunches,
       ok: (($checks | length) > 0 and all($checks[]; .ok)), checks: $checks}' > "$RESULT_FILE"
-echo "SETTINGS_CHECK_RESULT $(jq -c '{profile, mode, client_version, ok, checks: (.checks | length), failed: [.checks[] | select(.ok | not) | .name]}' "$RESULT_FILE")"
+echo "SETTINGS_CHECK_RESULT $(jq -c '{profile, mode, client_version, relaunches, ok, checks: (.checks | length), failed: [.checks[] | select(.ok | not) | .name]}' "$RESULT_FILE")"
 [ "$(jq -r '.ok' "$RESULT_FILE")" = "true" ]
