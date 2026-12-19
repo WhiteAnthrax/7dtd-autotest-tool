@@ -76,8 +76,15 @@ case "$TESTPILOT_MODE" in
         # keeps a player killed by an earlier run from poisoning the next one, the way
         # --fresh-save does for the dedicated server.
         HOSTLOAD_SAVE_DIR="\$env:APPDATA\\7DaysToDie\\Saves\\${HOSTLOAD_WORLD}\\${HOSTLOAD_GAME_NAME}"
-        log "clearing the hosted save '${HOSTLOAD_GAME_NAME}' so the run starts from nothing"
-        run_on_omen_cmd "if (Test-Path \"${HOSTLOAD_SAVE_DIR}\") { Remove-Item \"${HOSTLOAD_SAVE_DIR}\" -Recurse -Force }"
+        #
+        # HOSTLOAD_KEEP_SAVE=1 is for a relaunch within one run (run-settings-check.sh), where
+        # what the first session recorded is exactly what is being tested.
+        if [ "${HOSTLOAD_KEEP_SAVE:-0}" = "1" ]; then
+            log "keeping the hosted save '${HOSTLOAD_GAME_NAME}' from earlier in this run"
+        else
+            log "clearing the hosted save '${HOSTLOAD_GAME_NAME}' so the run starts from nothing"
+            run_on_omen_cmd "if (Test-Path \"${HOSTLOAD_SAVE_DIR}\") { Remove-Item \"${HOSTLOAD_SAVE_DIR}\" -Recurse -Force }"
+        fi
 
         log "hosting ${HOSTLOAD_WORLD} locally as save '${HOSTLOAD_GAME_NAME}' (no dedicated server)"
         ;;

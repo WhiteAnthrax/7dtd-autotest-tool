@@ -29,6 +29,9 @@
 #   START_TRADER_AT   <entity name>@<x>,<z>: use the world's own trader there as the
 #                     destination instead of spawning one in the open, so the arrival is
 #                     inside a POI with a roof over it (Navezgane: npcTraderJen@190,-144)
+#   START_STAND_AT    <x>,<y>,<z>: where in that POI the player stands to record the visit
+#                     (whole numbers; default is the trader's own spot). Navezgane's Jen
+#                     stands on her counter, so use the floor beside it: 204,75,-134
 set -euo pipefail
 
 BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -241,6 +244,14 @@ if [ -n "$START_TRADER" ]; then
     INSIDE_X="$(printf '%s' "$TRADER_A_POS" | awk -F', ' '{ printf "%d", $1 }')"
     INSIDE_Y="$(printf '%s' "$TRADER_A_POS" | awk -F', ' '{ printf "%d", $2 + 0.5 }')"
     INSIDE_Z="$(printf '%s' "$TRADER_A_POS" | awk -F', ' '{ printf "%d", $3 }')"
+    # That spot can be on top of the counter the trader stands on, pressed against them. A
+    # visit recorded there is held there on arrival and then slides off the edge, which reads
+    # as arriving 1.7m too low. START_STAND_AT names a spot on the open floor instead.
+    if [ -n "${START_STAND_AT:-}" ]; then
+        [[ "$START_STAND_AT" =~ ^-?[0-9]+,-?[0-9]+,-?[0-9]+$ ]] \
+            || die "START_STAND_AT must look like 204,75,-134, not '$START_STAND_AT'"
+        IFS=, read -r INSIDE_X INSIDE_Y INSIDE_Z <<<"$START_STAND_AT"
+    fi
     log "placing the player inside, at (${INSIDE_X}, ${INSIDE_Y}, ${INSIDE_Z})"
     REPLY="$(world_console "teleportplayer ${PLAYER_ID} ${INSIDE_X} ${INSIDE_Y} ${INSIDE_Z}" "" 15 | tr -d '\r' | grep -v '^\s*$' | tail -3 || true)"
     if printf '%s' "$REPLY" | grep -qiE "not a valid|usage:|unknown command|error"; then

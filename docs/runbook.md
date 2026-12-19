@@ -248,7 +248,8 @@ against the wrong version is not a failure, it is a result for something else.
 | Profile | Client | Server directory | Container | Steam branch |
 |---|---|---|---|---|
 | `v3` | 3.3 (`3.0Vanilla`) | `/zfs/GAME-SERVERS/7dtd-server-v33` | `7dtdserver-v33` | `v3.3.0`, pinned |
-| `v34` | 3.4 (`3.4_Vanilla`) | `/zfs/GAME-SERVERS/7dtd-server` | `7dtdserver` | stable, follows updates |
+| `v34` | 3.4 (`3.4_Vanilla`) | `/zfs/GAME-SERVERS/7dtd-server-v34` | `7dtdserver-v34` | `v3.4.0`, pinned |
+| `v35` | 3.5 (`3.5_Vanilla`) | `/zfs/GAME-SERVERS/7dtd-server` | `7dtdserver` | stable, follows updates |
 | `v26` | 2.6 | `/zfs/GAME-SERVERS/7dtd-server-v26-wasteland` | `7dtdserver-v26-wasteland` | `v2.6`, pinned |
 
 A pinned server is a copy of the stable one with two changes in `docker-compose.yml` -
@@ -277,8 +278,18 @@ stops its server at teardown, so gates run one after another are fine; a server 
 running by hand makes the next one fail to bind. `docker ps` before starting a gate if in
 doubt.
 
-When the game moves on again - 3.5, say - the stable server goes with it, and keeping 3.4
-under test means making a `7dtd-server-v34` the same way and pointing `v34` at it.
+When the game moves on again - 3.6, say - the stable server goes with it, and keeping 3.5
+under test means making a `7dtd-server-v35` the same way and pointing `v35` at it. Copy
+**before** anything starts the stable server, or it has already moved. A copy made while the
+stable server tracked `public` goes on saying `BetaKey "public"` in its appmanifest even
+though the pin works; the `buildid` after `--update-only` is what tells you.
+
+The client needs a copy of its own too. Steam keeps one install on the newest version, so
+copy that into a folder named for the version and point `CLIENT_GAME_PATH` at it:
+
+```bash
+ssh omen-build 'robocopy "D:\SteamLibrary\steamapps\common\7 Days To Die" "D:\GAMES\7D2D\Custom\3.5_Vanilla" /E /MT:16'
+```
 
 ## When 7 Days to Die gets a new version
 

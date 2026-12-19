@@ -51,6 +51,10 @@
       <HintPath>..\..\refs\managed\Assembly-CSharp-firstpass.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>..\..\refs\harmony\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.CoreModule">
       <HintPath>..\..\refs\managed\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
