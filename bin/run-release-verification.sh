@@ -129,6 +129,19 @@ make_world_safe() {
     done
 }
 
+# launch_client_once_more: launches the client, and tries a second time if it never came up. The
+# game has been seen to stop during its own startup, before connecting. The retry is counted in
+# the result rather than hidden, and 04 keeps the log of the launch that failed.
+RELAUNCHES=0
+launch_client_once_more() {
+    "$BIN_DIR/04-launch-client.sh" "$PROFILE" && return 0
+    log "warn: the client did not come up; trying once more"
+    RELAUNCHES=$((RELAUNCHES + 1))
+    stop_client
+    sleep 10
+    "$BIN_DIR/04-launch-client.sh" "$PROFILE"
+}
+
 STEP_STATUS="unknown"
 "$BIN_DIR/01-start-server.sh" "$PROFILE" || STEP_STATUS="start-server failed"
 # 02 still runs: SdtdTestPilot is the driver and has to match the game flavour. The mod
@@ -166,7 +179,7 @@ if [ "$STEP_STATUS" = "unknown" ]; then
         FIRST=0
 
         LANG_STATUS="ok"
-        if ! CLIENT_LANGUAGE="$lang" "$BIN_DIR/04-launch-client.sh" "$PROFILE"; then
+        if ! CLIENT_LANGUAGE="$lang" launch_client_once_more; then
             LANG_STATUS="launch-client failed"
         fi
         [ "$LANG_STATUS" = "ok" ] && make_world_safe
@@ -253,7 +266,7 @@ if [ "$STEP_STATUS" = "ok" ]; then
         STEP_STATUS="travel cost configuration failed"
     elif ! docker_server_restart || ! docker_server_wait_started 480; then
         STEP_STATUS="server restart for the travel cost stage failed"
-    elif ! "$BIN_DIR/04-launch-client.sh" "$PROFILE"; then
+    elif ! launch_client_once_more; then
         STEP_STATUS="relaunch for the travel cost stage failed"
     else
         make_world_safe
@@ -298,12 +311,12 @@ fi
 jq -n --arg profile "$PROFILE" --arg package "$(basename "$PACKAGE")" --arg status "$STEP_STATUS" \
     --arg sha256 "$PACKAGE_SHA" --argjson provenance "$PROVENANCE" \
     --arg config_match "$CONFIG_MATCH" --argjson languages "$RESULTS_JSON" --argjson ok "$RUN_OK" \
-    --argjson behaviour "$BEHAVIOUR_JSON" \
+    --argjson behaviour "$BEHAVIOUR_JSON" --argjson relaunches "$RELAUNCHES" \
     '{profile: $profile, package: $package, sha256: $sha256, built_from: $provenance,
       status: $status, packaged_config: $config_match,
-      ok: $ok, behaviour: $behaviour, languages: $languages}' > "$RESULT_FILE"
+      ok: $ok, client_relaunches: $relaunches, behaviour: $behaviour, languages: $languages}' > "$RESULT_FILE"
 
-echo "RELEASE_VERIFICATION_RESULT $(jq -c '{profile, package, sha256, built_from, status, packaged_config, ok,
+echo "RELEASE_VERIFICATION_RESULT $(jq -c '{profile, package, sha256, built_from, status, packaged_config, ok, client_relaunches,
         failed: ([.languages[] | select(.ok | not) | .language]
                  + [.behaviour | to_entries[] | select(.value.ok | not) | .key])}' "$RESULT_FILE")"
 

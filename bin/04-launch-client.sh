@@ -142,5 +142,14 @@ else
     fi
 fi
 
-testpilot_wait_ready "$READY_TIMEOUT_SECONDS"
+# In a subshell because the wait dies on a timeout, and the log has to be kept first: the next
+# launch rotates it away, and it is the only record of how far the client got. GamePref and token
+# lines are dropped because the game writes account tokens there.
+if ! ( testpilot_wait_ready "$READY_TIMEOUT_SECONDS" ); then
+    STALLED_LOG="$ROOT_DIR/output/$PROFILE/client-stalled-$(date -u +%Y%m%dT%H%M%SZ).log"
+    mkdir -p "$(dirname "$STALLED_LOG")"
+    run_on_omen_cmd "\$p = Join-Path \$env:USERPROFILE 'AppData\\LocalLow\\The Fun Pimps\\7 Days To Die\\Player.log'; Get-Content \$p | Where-Object { \$_ -notmatch 'GamePref|[Tt]oken' }" \
+        > "$STALLED_LOG" 2>/dev/null || true
+    die "the client did not become ready; its log is kept in $STALLED_LOG"
+fi
 log "client is connected and the command queue is ready"
