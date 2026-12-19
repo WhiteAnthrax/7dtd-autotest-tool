@@ -30,7 +30,12 @@
 # so each phase also shows that the server's settings are the ones in force.
 #
 # Usage: run-settings-check.sh --profile <name> --package <zip> [--mode connect|hostload]
-#                              [--persistent-save] [--keep-save]
+#                              [--persistent-save] [--keep-save] [--import-save <dir>]
+#
+#   --import-save <dir>  connect only: instead of the phases above, load a copy of this save
+#                        (made by an older game version in the same world) and check that its
+#                        visits are still listed and can be travelled to.
+#
 # Writes output/<profile>/settings-<mode>-result.json and screenshots/settings/.
 set -euo pipefail
 
@@ -54,7 +59,7 @@ trace_errors
 
 usage() { sed -n '/^# Usage/,/^# Writes/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-PROFILE="" MODE="connect" PACKAGE="" FRESH_SAVE=1 KEEP_SAVE=0
+PROFILE="" MODE="connect" PACKAGE="" FRESH_SAVE=1 KEEP_SAVE=0 IMPORT_SAVE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --profile) PROFILE="${2:-}"; shift 2 ;;
@@ -62,6 +67,7 @@ while [ $# -gt 0 ]; do
         --package) PACKAGE="${2:-}"; shift 2 ;;
         --persistent-save) FRESH_SAVE=0; shift ;;
         --keep-save) KEEP_SAVE=1; shift ;;
+        --import-save) IMPORT_SAVE="${2:-}"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) usage; die "unknown argument: $1" ;;
     esac
@@ -70,6 +76,14 @@ done
 [ -f "$PACKAGE" ] || { usage; die "--package must name a release ZIP (got '${PACKAGE}')"; }
 case "$MODE" in connect|hostload) ;; *) die "--mode must be connect or hostload" ;; esac
 [ "$MODE" = "connect" ] || { FRESH_SAVE=0; KEEP_SAVE=0; }
+if [ -n "$IMPORT_SAVE" ]; then
+    # Only ever into a throwaway save: its contents are replaced.
+    if [ "$MODE" != "connect" ] || [ "$FRESH_SAVE" != "1" ]; then
+        die "--import-save needs connect mode and a throwaway save"
+    fi
+    [ -f "$IMPORT_SAVE/VisitedTraderTeleportData.json" ] || die "no visit records in $IMPORT_SAVE"
+    IMPORT_SAVE="$(cd "$IMPORT_SAVE" && pwd)"
+fi
 
 VTT_RELEASE_PACKAGE="$(cd "$(dirname "$PACKAGE")" && pwd)/$(basename "$PACKAGE")"
 export VTT_RELEASE_PACKAGE TESTPILOT_MODE="$MODE" TESTPILOT_FRESH_SAVE="$FRESH_SAVE" TESTPILOT_KEEP_SAVE="$KEEP_SAVE"
@@ -241,6 +255,10 @@ launch() {
         # had tried to connect. One retry, and it is counted in the result, not hidden.
         log "warn: the client did not come up for phase '$PHASE'; trying once more"
         RELAUNCHES=$((RELAUNCHES + 1))
+        # Where it stopped, before the next launch rotates the log away. GamePref lines are
+        # dropped because the game writes account tokens there.
+        run_on_omen_cmd "\$p = Join-Path \$env:USERPROFILE 'AppData\\LocalLow\\The Fun Pimps\\7 Days To Die\\Player.log'; Get-Content \$p -Tail 40 | Where-Object { \$_ -notmatch 'GamePref|[Tt]oken' }" \
+            > "$OUTPUT_DIR/client-stalled-${RELAUNCHES}.log" 2>/dev/null || true
         stop_client
         sleep 10
         "$BIN_DIR/04-launch-client.sh" "$PROFILE" || die "the client did not come up for phase '$PHASE', twice"
@@ -272,11 +290,51 @@ start_world() {
     HOSTLOAD_KEEP_SAVE=1 launch
 }
 
+finish() {
+    CLIENT_VERSION="$(run_on_omen_script "$ROOT_DIR/lib/windows/Get-ClientVersion.ps1" -TimeoutSeconds 60 | tr -d '\r' | sed -n 's/^COMPATIBILITY //p' | head -1)"
+    jq -n --arg profile "$PROFILE" --arg mode "$MODE" --arg package "$(basename "$PACKAGE")" \
+        --arg sha256 "$(sha256sum "$PACKAGE" | cut -d' ' -f1)" --arg version "$CLIENT_VERSION" --argjson checks "$CHECKS" --argjson relaunches "$RELAUNCHES" \
+        '{profile: $profile, mode: $mode, package: $package, sha256: $sha256, client_version: $version, relaunches: $relaunches,
+          ok: (($checks | length) > 0 and all($checks[]; .ok)), checks: $checks}' > "$RESULT_FILE"
+    echo "SETTINGS_CHECK_RESULT $(jq -c '{profile, mode, client_version, relaunches, ok, checks: (.checks | length), failed: [.checks[] | select(.ok | not) | .name]}' "$RESULT_FILE")"
+    [ "$(jq -r '.ok' "$RESULT_FILE")" = "true" ]
+}
+
 # === first: shipped settings =========================================================
 PHASE=first
 [ "$MODE" = "hostload" ] || "$BIN_DIR/01-start-server.sh" "$PROFILE"
 "$BIN_DIR/02-build-mods.sh" "$PROFILE"
 "$BIN_DIR/03-deploy-mods.sh" "$PROFILE"
+
+if [ -n "$IMPORT_SAVE" ]; then
+    PHASE=import
+    FRESH_NAME="$(effective_game_save_name "$OUTPUT_DIR")"
+    [[ "$FRESH_NAME" == *Fresh[0-9]* ]] || die "'$FRESH_NAME' is not a throwaway save"
+    SAVE_DIR="$(find "$SERVER_SAVES_DIR" -mindepth 2 -maxdepth 2 -type d -name "$FRESH_NAME" | head -1)"
+    [ -n "$SAVE_DIR" ] || die "the server has not created the throwaway save yet"
+    [ "$(basename "$(dirname "$SAVE_DIR")")" = "$(basename "$(dirname "$IMPORT_SAVE")")" ] \
+        || die "the save belongs to another world"
+    docker_server_stop
+    find "$SAVE_DIR" -mindepth 1 -delete
+    cp -R "$IMPORT_SAVE/." "$SAVE_DIR/"
+    VISITS="$(jq '[.VisitsByPlayer[] | length] | add' "$SAVE_DIR/$DATA_NAME")"
+    log "imported a save holding ${VISITS} visits"
+    start_world
+    log "=== $PHASE ==="
+    REKT="$(spawn_here npcTraderRekt)"
+    open_list "$REKT"
+    shot "import-list"
+    check_eq "import: every visit of the old save is listed" "$(grep -c . <<<"$LIST_TEXT" || true)" "$VISITS"
+    BEFORE="$(marker 'Teleported')"
+    pick "$REKT" '(km|[0-9]{3} m)'
+    wait_marker 'Teleported' "$BEFORE" 90 || true
+    sleep 12
+    check_eq "import: travelling to a distant one works" "$(( $(marker 'Teleported') - BEFORE ))" 1
+    end_phase
+    finish
+    exit
+fi
+
 launch
 log "=== $PHASE ==="
 BOB="$(spawn_here npcTraderBob)"
@@ -462,10 +520,4 @@ sleep 5
 check_eq "personal: No does not travel" "$(( $(marker 'Teleported') - BEFORE ))" 0
 end_phase
 
-CLIENT_VERSION="$(run_on_omen_script "$ROOT_DIR/lib/windows/Get-ClientVersion.ps1" -TimeoutSeconds 60 | tr -d '\r' | sed -n 's/^COMPATIBILITY //p' | head -1)"
-jq -n --arg profile "$PROFILE" --arg mode "$MODE" --arg package "$(basename "$PACKAGE")" \
-    --arg sha256 "$(sha256sum "$PACKAGE" | cut -d' ' -f1)" --arg version "$CLIENT_VERSION" --argjson checks "$CHECKS" --argjson relaunches "$RELAUNCHES" \
-    '{profile: $profile, mode: $mode, package: $package, sha256: $sha256, client_version: $version, relaunches: $relaunches,
-      ok: (($checks | length) > 0 and all($checks[]; .ok)), checks: $checks}' > "$RESULT_FILE"
-echo "SETTINGS_CHECK_RESULT $(jq -c '{profile, mode, client_version, relaunches, ok, checks: (.checks | length), failed: [.checks[] | select(.ok | not) | .name]}' "$RESULT_FILE")"
-[ "$(jq -r '.ok' "$RESULT_FILE")" = "true" ]
+finish
