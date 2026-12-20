@@ -140,6 +140,8 @@ PX="$(printf '%s' "$PLAYER_POS" | cut -d, -f1 | tr -d ' ')"
 PY_="$(printf '%s' "$PLAYER_POS" | cut -d, -f2 | tr -d ' ')"
 PZ="$(printf '%s' "$PLAYER_POS" | cut -d, -f3 | tr -d ' ')"
 
+[ "$(world_player_alive)" = "true" ] || die "the player is dead before the travel cost scenario starts"
+
 log "spawning two traders at the player and recording both"
 TRADER_A_ID="$(world_spawn_entity "$TRADER_A_PREFAB" "spawnentityat ${TRADER_A_PREFAB} ${PX} ${PY_} ${PZ}")" \
     || die "could not spawn ${TRADER_A_PREFAB}"
@@ -224,6 +226,8 @@ fi
 
 sleep 20
 take_screenshot "04-after-travel"
+PLAYER_ALIVE="$(world_player_alive)"
+log "player alive at the end: ${PLAYER_ALIVE}"
 submit_and_check "testpilot dialog close" >/dev/null 2>&1 || true
 
 PAID_TELEPORTS="$(( $(marker_count 'Teleported') - TELEPORTED_BEFORE_PAID ))"
@@ -248,6 +252,7 @@ jq -n \
     --arg confirm_cost_text "$CONFIRM_COST_TEXT" \
     --arg screenshot_dir "${LOCAL_SHOT_DIR#"$ROOT_DIR/"}" \
     --argjson expected_cost "$EXPECTED_COST" \
+    --argjson player_alive "$PLAYER_ALIVE" \
     --argjson broke_before "$BROKE_COUNT_BEFORE" \
     --argjson broke_after "$BROKE_COUNT_AFTER" \
     --argjson broke_teleports "$BROKE_TELEPORTS" \
@@ -264,6 +269,7 @@ jq -n \
     '{mode: $mode,
       item: $item,
       expected_cost: $expected_cost,
+      player_alive: $player_alive,
       cannot_afford: {items_before: $broke_before,
                       items_after: $broke_after,
                       teleports: $broke_teleports,

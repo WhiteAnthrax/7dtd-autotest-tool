@@ -54,6 +54,43 @@ world_player_id() {
     printf '%s' "$1" | grep -oP '\[type=EntityPlayer(?:Local)?, name=[^,]*, id=\K[0-9]+' | head -1 || true
 }
 
+# world_player_alive: prints true or false for the player, from the side that owns the world.
+#
+# Dialogs can still be driven, and costs charged, while the game shows its respawn screen, so a
+# scenario that only looks at those passes with a dead player. One did, on V3.3: every
+# screenshot of the paging and cost stages was the respawn screen, and both were reported ok.
+world_player_alive() {
+    local line dead health
+    line="$(world_le | grep -P '\[type=EntityPlayer(Local)?, name=' | head -1 || true)"
+    dead="$(printf '%s' "$line" | grep -oP 'dead=\K[A-Za-z]+' | tr '[:upper:]' '[:lower:]' || true)"
+    health="$(printf '%s' "$line" | grep -oP 'health=\K-?[0-9]+' || true)"
+    if [ "$dead" = "false" ] && [ "${health:-0}" -gt 0 ]; then
+        printf 'true'
+    else
+        printf 'false'
+    fi
+}
+
+# world_stop_enemy_spawns: no new enemies from here on, and prints what the world says about it.
+#
+# The scenarios stand still in the open for minutes at a time, and zombies killed the player
+# halfway through a V3.3 gate. EnemySpawnMode in sdtdserver.xml does not do this: the server
+# read the pref as False and still started the world with the game stat True, and zombies came.
+# The stat belongs to the save, so this is only done on a throwaway one.
+world_stop_enemy_spawns() {
+    local stat
+    [ "${TESTPILOT_FRESH_SAVE:-0}" = "1" ] || return 0
+    for stat in EnemySpawnMode IsSpawnEnemies; do
+        world_console "setgamestat ${stat} false" "set to" 10 >/dev/null || true
+        world_console "getgamestat ${stat}" "GameStat.${stat}" 10 | grep -oE "GameStat\.${stat} = [A-Za-z]+" | tail -1 || true
+    done
+}
+
+# world_enemy_count: how many zombies the world holds right now.
+world_enemy_count() {
+    world_le | grep -cP 'name=zombie[A-Za-z0-9]*, id=' || true
+}
+
 # world_log_grep_count <pattern>: how many lines matching <pattern> the game logged.
 #
 # Which log that is follows the topology, and getting it wrong is quiet rather than loud: a

@@ -31,6 +31,10 @@ source "$ROOT_DIR/lib/testpilot-queue.sh"
 source "$ROOT_DIR/lib/client-control.sh"
 # shellcheck source=lib/docker-server.sh
 source "$ROOT_DIR/lib/docker-server.sh"
+# shellcheck source=lib/server-console.sh
+source "$ROOT_DIR/lib/server-console.sh"
+# shellcheck source=lib/world-console.sh
+source "$ROOT_DIR/lib/world-console.sh"
 
 ALL_LANGUAGES="english,german,spanish,french,italian,japanese,koreana,polish,brazilian,russian,turkish,schinese,tchinese"
 
@@ -123,6 +127,7 @@ trap cleanup EXIT
 # See run-language-sweep.sh for why 03 and the world-safety commands are where they are.
 make_world_safe() {
     local out
+    log "world-safety: $(world_stop_enemy_spawns | tr '\n' ' ')"
     for cmd in "killall" "settime day"; do
         out="$(submit_and_check "$cmd" | jq -r '.output' | head -2 | tr '\n' ' ' || true)"
         log "world-safety: ${cmd} -> ${out:-<no output>}"
@@ -240,6 +245,7 @@ run_behaviour_stage() {
     elif ! "$BIN_DIR/$verify" "$PROFILE"; then
         status="verification failed"
     fi
+    log "zombies in the world after ${name}: $(world_enemy_count)"
     [ -f "$OUTPUT_DIR/$verdict_file" ] && verdict="$(cat "$OUTPUT_DIR/$verdict_file")"
     BEHAVIOUR_JSON="$(jq -n --argjson acc "$BEHAVIOUR_JSON" --arg name "$name" \
         --arg status "$status" --argjson verdict "$verdict" \
