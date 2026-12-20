@@ -26,7 +26,10 @@ $ErrorActionPreference = 'Stop'
 
 $action = New-ScheduledTaskAction -Execute $ExePath -Argument $Arguments -WorkingDirectory $WorkingDirectory
 $principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive
-Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Force | Out-Null
+# The defaults refuse to start on battery and kill the task when the power is unplugged,
+# which on a laptop looks like the client crashing for no reason.
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal -Settings $settings -Force | Out-Null
 Start-ScheduledTask -TaskName $TaskName
 Start-Sleep -Seconds 3
 

@@ -29,6 +29,9 @@
 #   START_TRADER_AT   <entity name>@<x>,<z>: use the world's own trader there as the
 #                     destination instead of spawning one in the open, so the arrival is
 #                     inside a POI with a roof over it (Navezgane: npcTraderJen@190,-144)
+#   START_STAND_AT    <x>,<y>,<z>: where in that POI the player stands to record the visit
+#                     (whole numbers; default is the trader's own spot). Navezgane's Jen
+#                     stands on her counter, so use the floor beside it: 204,75,-134
 set -euo pipefail
 
 BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -188,6 +191,13 @@ trader_nearest() {
 # hostload side can only count the whole file.
 marker_count() { world_log_grep_count "VisitedTraderTeleport\] $1"; }
 
+# console_reply_only: what the console answered, without blank lines and without the game's own
+# log. The dedicated server's telnet stream carries both, and the checks below look for the word
+# "error": the hourly EOS login refresh logs one, and a run longer than an hour was failed for it.
+console_reply_only() {
+    tr -d '\r' | grep -vE '^\s*$|^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+ [0-9.]+ (INF|WRN|ERR|EXC) ' || true
+}
+
 log "clearing screenshot directory..."
 run_on_omen_cmd "if (Test-Path '${REMOTE_SHOT_DIR}') { Remove-Item '${REMOTE_SHOT_DIR}' -Recurse -Force }; New-Item -ItemType Directory -Force -Path '${REMOTE_SHOT_DIR}' | Out-Null"
 rm -rf "$LOCAL_SHOT_DIR"
@@ -211,7 +221,7 @@ if [ -n "$START_TRADER" ]; then
     # teleport only brings the POI into range so the trader appears; where it lands (roof or
     # ground) does not matter, because the player is moved inside before recording.
     log "teleporting the player to ${START_TRADER} at (${START_TRADER_X}, ${START_TRADER_Z})"
-    REPLY="$(world_console "teleportplayer ${PLAYER_ID} ${START_TRADER_X} -1 ${START_TRADER_Z}" "" 15 | tr -d '\r' | grep -v '^\s*$' | tail -3 || true)"
+    REPLY="$(world_console "teleportplayer ${PLAYER_ID} ${START_TRADER_X} -1 ${START_TRADER_Z}" "" 15 | console_reply_only | tail -3 || true)"
     if printf '%s' "$REPLY" | grep -qiE "not a valid|usage:|unknown command|error"; then
         die "the console refused the teleport to ${START_TRADER}: ${REPLY}"
     fi
@@ -241,8 +251,16 @@ if [ -n "$START_TRADER" ]; then
     INSIDE_X="$(printf '%s' "$TRADER_A_POS" | awk -F', ' '{ printf "%d", $1 }')"
     INSIDE_Y="$(printf '%s' "$TRADER_A_POS" | awk -F', ' '{ printf "%d", $2 + 0.5 }')"
     INSIDE_Z="$(printf '%s' "$TRADER_A_POS" | awk -F', ' '{ printf "%d", $3 }')"
+    # That spot can be on top of the counter the trader stands on, pressed against them. A
+    # visit recorded there is held there on arrival and then slides off the edge, which reads
+    # as arriving 1.7m too low. START_STAND_AT names a spot on the open floor instead.
+    if [ -n "${START_STAND_AT:-}" ]; then
+        [[ "$START_STAND_AT" =~ ^-?[0-9]+,-?[0-9]+,-?[0-9]+$ ]] \
+            || die "START_STAND_AT must look like 204,75,-134, not '$START_STAND_AT'"
+        IFS=, read -r INSIDE_X INSIDE_Y INSIDE_Z <<<"$START_STAND_AT"
+    fi
     log "placing the player inside, at (${INSIDE_X}, ${INSIDE_Y}, ${INSIDE_Z})"
-    REPLY="$(world_console "teleportplayer ${PLAYER_ID} ${INSIDE_X} ${INSIDE_Y} ${INSIDE_Z}" "" 15 | tr -d '\r' | grep -v '^\s*$' | tail -3 || true)"
+    REPLY="$(world_console "teleportplayer ${PLAYER_ID} ${INSIDE_X} ${INSIDE_Y} ${INSIDE_Z}" "" 15 | console_reply_only | tail -3 || true)"
     if printf '%s' "$REPLY" | grep -qiE "not a valid|usage:|unknown command|error"; then
         die "the console refused the teleport inside ${START_TRADER}'s POI: ${REPLY}"
     fi
@@ -284,7 +302,7 @@ log "teleporting the player ${DISTANCE}m away to (${TARGET_X}, ${TARGET_Z})"
 # The reply is kept rather than discarded: the first version of this threw it away, the
 # teleport did nothing, and all the scenario could say was "the player never arrived" - with
 # the console's own explanation already thrown on the floor.
-TELEPORT_REPLY="$(world_console "teleportplayer ${PLAYER_ID} ${TARGET_X} -1 ${TARGET_Z}" "" 15 | tr -d '\r' | grep -v '^\s*$' | tail -3 || true)"
+TELEPORT_REPLY="$(world_console "teleportplayer ${PLAYER_ID} ${TARGET_X} -1 ${TARGET_Z}" "" 15 | console_reply_only | tail -3 || true)"
 log "console said: ${TELEPORT_REPLY:-<nothing>}"
 if printf '%s' "$TELEPORT_REPLY" | grep -qiE "not a valid|usage:|unknown command|error"; then
     die "the console refused the teleport: ${TELEPORT_REPLY}"

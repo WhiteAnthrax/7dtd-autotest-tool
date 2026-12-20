@@ -30,6 +30,9 @@ jq '{
     mode,
     item,
     expected_cost,
+
+    # The dialog and the charge both work on the respawn screen, so this has to be asked.
+    player_alive: (.player_alive == true),
     spent: .paying.spent,
     cannot_afford: .cannot_afford,
     paying: .paying,
@@ -57,7 +60,7 @@ jq '{
     screenshots: (.screenshots | length),
     screenshot_dir
 }
-| .ok = (.broke_travel_refused and .broke_nothing_taken and .paid_travel_happened
+| .ok = (.player_alive and .broke_travel_refused and .broke_nothing_taken and .paid_travel_happened
          and .charged_exactly_the_cost and .consumption_logged and .no_over_removal
          and .no_under_removal and .confirmation_shown_when_paying and .cost_line_readable)' \
     "$RESULT_FILE" > "$VERDICT_FILE"

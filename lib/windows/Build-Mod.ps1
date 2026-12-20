@@ -31,6 +31,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# A machine with only the 32-bit .NET runtime ahead on PATH answers "No .NET SDKs were
+# found" even though the 64-bit SDK is installed, so prefer the one that has an SDK.
+if ($DotNetPath -eq 'dotnet') {
+    $sdkRoot = Join-Path $env:ProgramFiles 'dotnet'
+    if (Test-Path -LiteralPath (Join-Path $sdkRoot 'sdk')) {
+        $DotNetPath = Join-Path $sdkRoot 'dotnet.exe'
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($RepositoryPath)) {
     $RepositoryPath = (Resolve-Path (Join-Path (Split-Path $ProjectPath -Parent) '..\..')).Path
 }

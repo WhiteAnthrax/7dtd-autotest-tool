@@ -27,7 +27,8 @@ internal sealed class ConsoleCmdTestPilot : ConsoleCmdAbstract
         return "testpilot <screenshot <absolute path without extension>|" +
                "dialog <open <entityId>|dump|select <responseId>|close>|" +
                "mark <hired|owned> <entityId> [playerEntityId]|" +
-               "inventory <count <itemName> [playerEntityId]|give <itemName> <count> [playerEntityId]>>";
+               "inventory <count <itemName> [playerEntityId]|give <itemName> <count> [playerEntityId]>|" +
+               "chunks <hold|release>>";
     }
 
     public override void Execute(List<string> _params, CommandSenderInfo _senderInfo)
@@ -53,11 +54,15 @@ internal sealed class ConsoleCmdTestPilot : ConsoleCmdAbstract
             case "inventory":
                 InventoryReader.Execute(_params);
                 break;
+            case "chunks":
+                ChunkLoadFault.Execute(_params);
+                break;
             default:
                 Output("[testpilot] usage: testpilot <screenshot <absolute path without extension>|" +
                        "dialog <open <entityId>|dump|select <responseId>|close>|" +
                        "mark <hired|owned> <entityId> [playerEntityId]|" +
-                       "inventory <count <itemName> [playerEntityId]|give <itemName> <count> [playerEntityId]>>");
+                       "inventory <count <itemName> [playerEntityId]|give <itemName> <count> [playerEntityId]>|" +
+               "chunks <hold|release>>");
                 break;
         }
     }

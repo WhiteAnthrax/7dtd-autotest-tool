@@ -76,8 +76,15 @@ case "$TESTPILOT_MODE" in
         # keeps a player killed by an earlier run from poisoning the next one, the way
         # --fresh-save does for the dedicated server.
         HOSTLOAD_SAVE_DIR="\$env:APPDATA\\7DaysToDie\\Saves\\${HOSTLOAD_WORLD}\\${HOSTLOAD_GAME_NAME}"
-        log "clearing the hosted save '${HOSTLOAD_GAME_NAME}' so the run starts from nothing"
-        run_on_omen_cmd "if (Test-Path \"${HOSTLOAD_SAVE_DIR}\") { Remove-Item \"${HOSTLOAD_SAVE_DIR}\" -Recurse -Force }"
+        #
+        # HOSTLOAD_KEEP_SAVE=1 is for a relaunch within one run (run-settings-check.sh), where
+        # what the first session recorded is exactly what is being tested.
+        if [ "${HOSTLOAD_KEEP_SAVE:-0}" = "1" ]; then
+            log "keeping the hosted save '${HOSTLOAD_GAME_NAME}' from earlier in this run"
+        else
+            log "clearing the hosted save '${HOSTLOAD_GAME_NAME}' so the run starts from nothing"
+            run_on_omen_cmd "if (Test-Path \"${HOSTLOAD_SAVE_DIR}\") { Remove-Item \"${HOSTLOAD_SAVE_DIR}\" -Recurse -Force }"
+        fi
 
         log "hosting ${HOSTLOAD_WORLD} locally as save '${HOSTLOAD_GAME_NAME}' (no dedicated server)"
         ;;
@@ -135,5 +142,14 @@ else
     fi
 fi
 
-testpilot_wait_ready "$READY_TIMEOUT_SECONDS"
+# In a subshell because the wait dies on a timeout, and the log has to be kept first: the next
+# launch rotates it away, and it is the only record of how far the client got. GamePref and token
+# lines are dropped because the game writes account tokens there.
+if ! ( testpilot_wait_ready "$READY_TIMEOUT_SECONDS" ); then
+    STALLED_LOG="$ROOT_DIR/output/$PROFILE/client-stalled-$(date -u +%Y%m%dT%H%M%SZ).log"
+    mkdir -p "$(dirname "$STALLED_LOG")"
+    run_on_omen_cmd "\$p = Join-Path \$env:USERPROFILE 'AppData\\LocalLow\\The Fun Pimps\\7 Days To Die\\Player.log'; Get-Content \$p | Where-Object { \$_ -notmatch 'GamePref|[Tt]oken' }" \
+        > "$STALLED_LOG" 2>/dev/null || true
+    die "the client did not become ready; its log is kept in $STALLED_LOG"
+fi
 log "client is connected and the command queue is ready"

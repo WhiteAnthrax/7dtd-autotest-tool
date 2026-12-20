@@ -142,11 +142,16 @@ record_trader() {
     local id="$1" label="$2" pos
     pos="$(world_le | grep -oP "id=${id}\], pos=\(\K[^)]+" | head -1 || true)"
     log "  ${label}: id=${id} at (${pos})"
+    POSITIONS_JSON="$(jq -n --argjson acc "$POSITIONS_JSON" --arg pos "$pos" \
+        '$acc + [$pos | split(",") | map(gsub("\\s"; "") | tonumber) | {x: .[0], z: .[2]}]')"
     tp_dialog open "$id" >/dev/null
     tp_dialog close >/dev/null
 }
 
+[ "$(world_player_alive)" = "true" ] || die "the player is dead before the paging scenario starts"
+
 TRADER_IDS=()
+POSITIONS_JSON="[]"
 log "group A: recording ${#GROUP_A_PREFABS[@]} different traders here"
 for prefab in "${GROUP_A_PREFABS[@]}"; do
     id="$(spawn_trader "$prefab" "$PX" "$PY_" "$PZ")"
@@ -205,6 +210,8 @@ tp_dialog select "$TRAVEL_RESPONSE_ID" >/dev/null
 # depend on the total.
 PAGES_JSON="[]"
 CONTROLS_JSON="[]"
+# What each entry says, kept so the compass letters can be held against where the trader is.
+TEXTS_JSON="[]"
 NEXT_TEXT=""
 PREVIOUS_TEXT=""
 PAGE_INDEX=0
@@ -216,6 +223,8 @@ while : ; do
     DUMP="$(tp_dialog_dump)"
     [ "$PAGE_INDEX" -le 3 ] && take_screenshot "0${PAGE_INDEX}-page-${PAGE_INDEX}"
     IDS="$(destination_ids "$DUMP")"
+    TEXTS_JSON="$(jq -n --argjson acc "$TEXTS_JSON" --argjson ids "$IDS" --argjson dump "$DUMP" \
+        '$acc + [$dump.entries[] | select(.id as $id | $ids | index($id)) | .text]')"
     HAS_NEXT=false; has_entry "$DUMP" "$NEXT_ID" && HAS_NEXT=true
     HAS_PREVIOUS=false; has_entry "$DUMP" "$PREVIOUS_ID" && HAS_PREVIOUS=true
     [ -n "$NEXT_TEXT" ] || NEXT_TEXT="$(entry_text "$DUMP" "$NEXT_ID")"
@@ -238,6 +247,8 @@ tp_dialog select "$PREVIOUS_ID" >/dev/null
 BACK="$(tp_dialog_dump)"
 take_screenshot "99-back-one-page"
 BACK_IDS="$(destination_ids "$BACK")"
+PLAYER_ALIVE="$(world_player_alive)"
+log "player alive at the end: ${PLAYER_ALIVE}"
 
 submit_and_check "testpilot dialog close" >/dev/null 2>&1 || true
 
@@ -256,15 +267,21 @@ jq -n \
     --arg screenshot_dir "${LOCAL_SHOT_DIR#"$ROOT_DIR/"}" \
     --argjson traders_recorded "$TRADER_COUNT" \
     --argjson per_page "$DESTINATIONS_PER_PAGE" \
+    --argjson player_alive "$PLAYER_ALIVE" \
     --argjson pages "$PAGES_JSON" \
     --argjson controls "$CONTROLS_JSON" \
+    --argjson positions "$POSITIONS_JSON" \
+    --argjson texts "$TEXTS_JSON" \
     --argjson back_one_page "$BACK_IDS" \
     --argjson screenshots "$SHOTS_JSON" \
     '{mode: $mode,
       traders_recorded: $traders_recorded,
       per_page: $per_page,
+      player_alive: $player_alive,
       pages: $pages,
       page_controls: $controls,
+      trader_positions: $positions,
+      destination_texts: $texts,
       back_one_page: $back_one_page,
       labels: {next: $next_text, previous: $previous_text},
       screenshots: $screenshots,
